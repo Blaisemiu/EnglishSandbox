@@ -1,0 +1,6 @@
+@EnglishSandbox_HostAddress = http://localhost:5211
+
+GET {{EnglishSandbox_HostAddress}}/weatherforecast/
+Accept: application/json
+
+###
