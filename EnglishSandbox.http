@@ -4,3 +4,18 @@ GET {{EnglishSandbox_HostAddress}}/weatherforecast/
 Accept: application/json
 
 ###
+POST {{EnglishSandbox_HostAddress}}/api/exercises
+Content-Type: application/json
+
+{
+  "text": "The pump moves ____ through the pipe.",
+  "competencyId": 1,
+  "correctAnswer": "liquid"
+}
+
+POST /api/exercises/10/answers
+Content-Type: application/json
+
+{
+  "answer": " Pressure "
+}

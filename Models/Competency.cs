@@ -3,8 +3,9 @@
     public class Competency
     {
         public int Id { get; set; }
-        public string Name { get; set; } = string.Empty;
+        public string Name { get; private set; } = string.Empty;
         public string Description { get; set; } = string.Empty;
+
 
         public void Rename(string newName)
         {
@@ -14,6 +15,7 @@
             Name = newName.Trim();
         }
 
-        sfsdf
+        public Competency(string name) { Rename(name); }
+
     }
 }
