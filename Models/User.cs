@@ -26,6 +26,17 @@ namespace EnglishSandbox.Models
             Name = newName.Trim();
         }
 
+        internal void PromoteToTeacher()
+        {
+            if (Role != UserRole.Student)
+            {
+                throw new InvalidOperationException(
+                    "Назначить преподавателем можно только ученика.");
+            }
+
+            Role = UserRole.Teacher;
+        }
+
         internal void SetCredentials(string login, string passwordHash)
         {
             Login = login;
@@ -34,7 +45,8 @@ namespace EnglishSandbox.Models
     }
     public enum UserRole
     {
-        Student,
-        Teacher,
+        Student = 0,
+        Teacher = 1,
+        Admin = 2
     }
 }

@@ -4,6 +4,8 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.IdentityModel.Tokens;
+using Microsoft.OpenApi;
+using Microsoft.AspNetCore.Authorization;
 
 var builder = WebApplication.CreateBuilder(args);
 var connectionString = builder.Configuration.GetConnectionString("EnglishSandboxContext")
@@ -15,7 +17,39 @@ builder.Services.AddDbContext<EnglishSandboxContext>(options =>
 // Add services to the container.
 builder.Services.AddControllers();
 // Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
-builder.Services.AddOpenApi();
+builder.Services.AddOpenApi(options =>
+{
+    options.AddDocumentTransformer((document, context, cancellationToken) =>
+    {
+        document.Components ??= new OpenApiComponents();
+        document.Components.SecuritySchemes ??= new Dictionary<string, IOpenApiSecurityScheme>();
+
+        document.Components.SecuritySchemes["Bearer"] = new OpenApiSecurityScheme
+        {
+            Type = SecuritySchemeType.Http,
+            Scheme = "bearer",
+            BearerFormat = "JWT"
+        };
+        return Task.CompletedTask;
+    });
+
+    options.AddOperationTransformer((operation, context, cancellationToken) =>
+    {
+        var attributes = context.Description.ActionDescriptor.EndpointMetadata;
+        bool requiresAuthorization = attributes.OfType<IAuthorizeData>().Any();
+        bool allowsAnonymous = attributes.OfType<IAllowAnonymous>().Any();
+
+        if (requiresAuthorization && !allowsAnonymous)
+        {
+            operation.Security ??= [];
+            operation.Security.Add(new OpenApiSecurityRequirement
+            {
+                [new OpenApiSecuritySchemeReference("Bearer", context.Document)] = []
+            });
+        }
+        return Task.CompletedTask;
+    });
+});
 builder.Services.AddScoped<IPasswordHasher<User>, PasswordHasher<User>>();
 
 var signingKey = builder.Configuration["Jwt:SigningKey"]
@@ -63,6 +97,10 @@ app.MapControllers();
 using (var scope = app.Services.CreateScope())
 {
     var context = scope.ServiceProvider.GetRequiredService<EnglishSandboxContext>();
+    if (app.Environment.IsDevelopment())
+    {
+        CreateInitialAdmin(context, scope.ServiceProvider);
+    }
 
     if (!context.Competencies.Any())
     {
@@ -70,33 +108,56 @@ using (var scope = app.Services.CreateScope())
         context.SaveChanges();
     }
 
-    if (app.Environment.IsDevelopment())
-    {
-
-
-        int competencyId = context.Competencies
-            .OrderBy(item => item.Id)
-            .Select(item => item.Id)
-            .First();
-
-        var ex = new Exercise(0, "The sensor measures ____ in the pipe.",
-            competencyId, ExerciseType.GapFill);
-        ex.SetCorrectAnswer("pressure");
-
-        var matchingExercise = new Exercise(0, "Match each term with its definition.",
-            competencyId, ExerciseType.Matching);
-        matchingExercise.AddMatchingPair("pump", "a device that moves liquid");
-        matchingExercise.AddMatchingPair("valve", "a device that controls flow");
-
-        var scenarioExercise = new Exercise(0, "Which reply says that the pressure is rising?",
-            competencyId, ExerciseType.Scenario);
-        scenarioExercise.AddScenarioOption(1, "The pressure is rising.");
-        scenarioExercise.AddScenarioOption(2, "The pressure is falling.");
-        scenarioExercise.SetCorrectScenarioOption(1);
-
-        context.Exercises.AddRange(ex, matchingExercise, scenarioExercise);
-        context.SaveChanges();
-    }
 }
 
 app.Run();
+
+static void CreateInitialAdmin(
+    EnglishSandboxContext context,
+    IServiceProvider services)
+{
+    var configuration = services.GetRequiredService<IConfiguration>();
+    var configuredLogin = configuration["BootstrapAdmin:Login"];
+    var password = configuration["BootstrapAdmin:Password"];
+
+    if (configuredLogin is null && password is null)
+    {
+        return;
+    }
+
+    if (context.Users.Any(user => user.Role == UserRole.Admin))
+    {
+        return;
+    }
+
+    if (string.IsNullOrWhiteSpace(configuredLogin) ||
+        string.IsNullOrWhiteSpace(password) ||
+        password.Length < 15 ||
+        password.Length > 128)
+    {
+        throw new InvalidOperationException(
+            "Укажи логин администратора и пароль длиной от 15 до 128 символов.");
+    }
+
+    var login = configuredLogin.Trim().ToLowerInvariant();
+
+    if (login.Length > 450)
+    {
+        throw new InvalidOperationException(
+            "Логин администратора не должен быть длиннее 450 символов.");
+    }
+
+    if (context.Users.Any(user => user.Login == login))
+    {
+        throw new InvalidOperationException(
+            "Логин администратора уже занят. Выбери другой в User Secrets.");
+    }
+
+    var admin = new User(0, "Administrator", UserRole.Admin);
+    var passwordHasher = services.GetRequiredService<IPasswordHasher<User>>();
+    var passwordHash = passwordHasher.HashPassword(admin, password);
+
+    admin.SetCredentials(login, passwordHash);
+    context.Users.Add(admin);
+    context.SaveChanges();
+}
