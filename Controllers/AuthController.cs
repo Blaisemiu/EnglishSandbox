@@ -1,13 +1,11 @@
-﻿using EnglishSandbox.Data;
-using Microsoft.AspNetCore.Mvc;
-using EnglishSandbox.Dtos;
+﻿using EnglishSandbox.Dtos;
 using EnglishSandbox.Models;
+using EnglishSandbox.Services;
 using Microsoft.AspNetCore.Identity;
-using Microsoft.EntityFrameworkCore;
-using Microsoft.Data.SqlClient;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.IdentityModel.Tokens;
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
-using Microsoft.IdentityModel.Tokens;
 
 namespace EnglishSandbox.Controllers
 {
@@ -15,18 +13,18 @@ namespace EnglishSandbox.Controllers
     [Route("api/auth")]
     public class AuthController : ControllerBase
     {
-        private readonly EnglishSandboxContext _context;
+        private readonly UserService _userService;
         private readonly IPasswordHasher<User> _passwordHasher;
         private readonly IConfiguration _configuration;
 
         public AuthController(
-            EnglishSandboxContext context,
             IPasswordHasher<User> passwordHasher,
-            IConfiguration configuration)
+            IConfiguration configuration,
+            UserService userService)
         {
-            _context = context;
             _passwordHasher = passwordHasher;
             _configuration = configuration;
+            _userService = userService;
         }
 
         [HttpPost("register")]
@@ -37,20 +35,14 @@ namespace EnglishSandbox.Controllers
             var user = new User(0, request.Name.Trim(), UserRole.Student);
             var passwordHash = _passwordHasher.HashPassword(user, request.Password);
             user.SetCredentials(login, passwordHash);
-
-            _context.Users.Add(user);
-
-            try
-            {
-                _context.SaveChanges();
-            }
-            catch (DbUpdateException exception)
-                when (exception.InnerException is SqlException { Number: 2601 or 2627 })
+            if (!_userService.TryAddUser(user))
             {
                 return Conflict("Этот логин уже занят.");
             }
 
-            return CreatedAtAction(
+
+
+                return CreatedAtAction(
                 nameof(UsersController.GetById),
                 "Users",
                 new { id = user.Id },
@@ -60,7 +52,7 @@ namespace EnglishSandbox.Controllers
         public IActionResult Login([FromBody] LoginRequest request)
         {
             var login = request.Login.Trim().ToLowerInvariant();
-            var user = _context.Users.SingleOrDefault(item => item.Login == login);
+            var user = _userService.FindByLogin(login);
 
             if (user == null || string.IsNullOrEmpty(user.PasswordHash))
             {

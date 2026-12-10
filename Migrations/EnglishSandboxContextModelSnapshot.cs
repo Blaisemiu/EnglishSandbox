@@ -59,19 +59,8 @@ namespace EnglishSandbox.Migrations
                     b.Property<string>("CorrectAnswer")
                         .HasColumnType("nvarchar(max)");
 
-                    b.Property<int?>("CorrectScenarioOptionId")
-                        .HasColumnType("int");
-
                     b.Property<bool>("IsPublished")
                         .HasColumnType("bit");
-
-                    b.Property<string>("MatchingPairsJson")
-                        .IsRequired()
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<string>("ScenarioOptionsJson")
-                        .IsRequired()
-                        .HasColumnType("nvarchar(max)");
 
                     b.Property<string>("Text")
                         .IsRequired()
@@ -87,6 +76,32 @@ namespace EnglishSandbox.Migrations
                     b.HasIndex("CompetencyId");
 
                     b.ToTable("Exercises");
+                });
+
+            modelBuilder.Entity("EnglishSandbox.Models.Pair", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Definition")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<int>("ExerciseId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Term")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ExerciseId");
+
+                    b.ToTable("Pair");
                 });
 
             modelBuilder.Entity("EnglishSandbox.Models.User", b =>
@@ -130,6 +145,20 @@ namespace EnglishSandbox.Migrations
                         .HasForeignKey("CompetencyId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("EnglishSandbox.Models.Pair", b =>
+                {
+                    b.HasOne("EnglishSandbox.Models.Exercise", null)
+                        .WithMany("Pairs")
+                        .HasForeignKey("ExerciseId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("EnglishSandbox.Models.Exercise", b =>
+                {
+                    b.Navigation("Pairs");
                 });
 #pragma warning restore 612, 618
         }

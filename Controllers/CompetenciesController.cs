@@ -1,6 +1,8 @@
 ﻿using Microsoft.AspNetCore.Mvc;
-using EnglishSandbox.Data;
+using EnglishSandbox.Services;
 using EnglishSandbox.Models;
+using EnglishSandbox.Dtos;
+using Microsoft.AspNetCore.Authorization;
 
 namespace EnglishSandbox.Controllers
 {
@@ -8,17 +10,25 @@ namespace EnglishSandbox.Controllers
     [Route("api/competencies")]
     public class CompetenciesController: ControllerBase
     {
-        private readonly EnglishSandboxContext _context;
+        private readonly CompetencyService _competencyService;
 
-        public CompetenciesController(EnglishSandboxContext context)
+        public CompetenciesController(CompetencyService competencyService)
         {
-            _context = context;
+            _competencyService = competencyService;
         }
 
         [HttpGet]
         public List<Competency> GetAll()
         {
-            return _context.Competencies.OrderBy(competency => competency.Id).ToList();
+            return _competencyService.GetAll();
+        }
+
+        [Authorize(Roles = nameof(UserRole.Admin))]
+        [HttpPost]
+        public IActionResult Create([FromBody] CreateCompetencyRequest request)
+        {
+            var competency = _competencyService.Create(request.Name, request.Description);
+            return StatusCode(StatusCodes.Status201Created, competency);
         }
     }
 }

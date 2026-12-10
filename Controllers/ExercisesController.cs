@@ -1,9 +1,8 @@
 ﻿using EnglishSandbox.Dtos;
 using EnglishSandbox.Models;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.Extensions.Options;
-using EnglishSandbox.Data;
 using Microsoft.AspNetCore.Authorization;
+using EnglishSandbox.Services;
 
 namespace EnglishSandbox.Controllers
 {
@@ -12,28 +11,38 @@ namespace EnglishSandbox.Controllers
     [Authorize]
     public class ExercisesController : ControllerBase
     {
-        private readonly EnglishSandboxContext _context;
+        private readonly ExerciseService _exerciseService;
+        private readonly ReportService _reportService;
 
-        public ExercisesController(EnglishSandboxContext context)
+        public ExercisesController(ExerciseService exerciseService, ReportService reportService)
         {
-            _context = context;
+            _exerciseService = exerciseService;
+            _reportService = reportService;
         }
 
+        private int? GetDraftAuthorId()
+        {
+            if (User.IsInRole(nameof(UserRole.Teacher))
+        && int.TryParse(User.FindFirst("sub")?.Value, out var viewerId))
+            {
+                return viewerId;
+            }
 
+            return null;
+        }
 
         [HttpGet]
         public IEnumerable<object> GetAll()
         {
-            var result = _context.Exercises
-                .Select(exercise => new { exercise.Id, exercise.Text, exercise.CompetencyId, exercise.Type })
-                .ToList();
-            return result;
+            return _exerciseService.GetAllExercises(GetDraftAuthorId());
         }
+
+        
 
         [HttpGet("{id:int}")]
         public ActionResult<object> GetById(int id)
         {
-            var foundExercise = _context.Exercises.FirstOrDefault(exercise => exercise.Id == id);
+            var foundExercise = _exerciseService.GetExerciseWithPairs(id, GetDraftAuthorId());
             if (foundExercise == null)
             {
                 return NotFound();
@@ -41,13 +50,6 @@ namespace EnglishSandbox.Controllers
             if (foundExercise.Type == ExerciseType.Matching)
             {
                 return new { foundExercise.Id, foundExercise.Text, foundExercise.CompetencyId, foundExercise.Type, Terms = foundExercise.GetMatchingTerms(), Definitions = foundExercise.GetMatchingDefinitions() };
-            }
-            if (foundExercise.Type == ExerciseType.Scenario)
-            {
-                var options = foundExercise.GetScenarioOptions()
-        .Select(option => new { Id = option.Key, Text = option.Value })
-        .ToList();
-                return new { foundExercise.Id, foundExercise.Text, foundExercise.CompetencyId, foundExercise.Type, Options = options };
             }
             return new { foundExercise.Id, foundExercise.Text, foundExercise.CompetencyId, foundExercise.Type };
         }
@@ -64,17 +66,63 @@ namespace EnglishSandbox.Controllers
             {
                 return BadRequest("Текст и правильный ответ не должны быть пустыми");
             }
-            if (!_context.Competencies.Any(competency => competency.Id == request.CompetencyId))
+            if (!_exerciseService.CompetencyExists(request.CompetencyId))
             {
                 return BadRequest("Компетенция с таким номером не найдена");
             }
 
-            var createdExercise = new Exercise(0, request.Text, request.CompetencyId, ExerciseType.GapFill);
-            createdExercise.AuthorId = authorId;
-createdExercise.SetCorrectAnswer(request.CorrectAnswer);
-_context.Exercises.Add(createdExercise);
-_context.SaveChanges();
+            var createdExercise = _exerciseService.CreateGapFill(request, authorId);
             var response = new { createdExercise.Id, createdExercise.Text, createdExercise.CompetencyId, createdExercise.Type };
+            return CreatedAtAction(nameof(GetById), new { id = createdExercise.Id }, response);
+        }
+
+        [Authorize(Roles = nameof(UserRole.Teacher))]
+        [HttpPost("matching")]
+        public IActionResult CreateMatching([FromBody] CreateMatchingRequest request)
+        {
+            if (!int.TryParse(User.FindFirst("sub")?.Value, out var authorId))
+            {
+                return Unauthorized();
+            }
+
+            if (string.IsNullOrWhiteSpace(request.Text))
+            {
+                return BadRequest("Текст упражнения не должен быть пустым.");
+            }
+
+            if (!_exerciseService.CompetencyExists(request.CompetencyId))
+            {
+                return BadRequest("Компетенция с таким номером не найдена.");
+            }
+
+            if (request.Pairs is null || request.Pairs.Count == 0)
+            {
+                return BadRequest("Добавь хотя бы одну пару.");
+            }
+
+            if (request.Pairs.Any(pair => pair is null))
+            {
+                return BadRequest("В списке пар есть пустая запись.");
+            }
+
+            Exercise createdExercise;
+            try
+            {
+                createdExercise = _exerciseService.CreateMatching(request, authorId);
+            }
+            catch (ArgumentException exception)
+            {
+                return BadRequest(exception.Message);
+            }
+
+            var response = new
+            {
+                createdExercise.Id,
+                createdExercise.Text,
+                createdExercise.CompetencyId,
+                createdExercise.Type
+            };
+
             return CreatedAtAction(nameof(GetById), new { id = createdExercise.Id }, response);
         }
 
@@ -95,15 +143,12 @@ _context.SaveChanges();
             {
                 return BadRequest("Текст и правильный ответ не должны быть пустыми");
             }
-            if (!_context.Competencies.Any(competency => competency.Id == request.CompetencyId))
+            if (!_exerciseService.CompetencyExists(request.CompetencyId))
             {
                 return BadRequest("Компетенция с таким номером не найдена");
             }
 
-            foundExercise.Text = request.Text;
-            foundExercise.CompetencyId = request.CompetencyId;
-            foundExercise.SetCorrectAnswer(request.CorrectAnswer);
-            _context.SaveChanges();
+            _exerciseService.UpdateGapFill(foundExercise, request);
             return NoContent();
         }
 
@@ -116,16 +161,16 @@ _context.SaveChanges();
             {
                 return NotFound();
             }
-            _context.Exercises.Remove(foundExercise);
-            _context.SaveChanges();
+            _exerciseService.DeleteExercise(foundExercise);
             return NoContent();
         }
 
         [Authorize(Roles = nameof(UserRole.Student))]
         [HttpPost("{id:int}/answers")]
+
         public ActionResult<object> SubmitGapFillAnswer(int id, [FromBody] SubmitGapFillAnswerRequest request)
         {
-            var foundExercise = _context.Exercises.FirstOrDefault(exercise => exercise.Id == id);
+            var foundExercise = _exerciseService.GetExerciseWithPairs(id, null);
             if (foundExercise == null)
             {
                 return NotFound();
@@ -134,17 +179,18 @@ _context.SaveChanges();
             {
                 return BadRequest("Не тот тип упражнения");
             }
-            var isCorrect = foundExercise.CheckGapFillAnswer(request.Answer);
-            int score = isCorrect ? 1 : 0;
-            return new { isCorrect, score };
+            bool isCorrect = foundExercise.CheckGapFillAnswer(request.Answer);
+            return Ok(new { isCorrect, score = isCorrect ? 1 : 0 });
+
         }
+
 
         [Authorize(Roles = nameof(UserRole.Student))]
         [HttpPost("{id:int}/matching-answers")]
         public ActionResult<object> SubmitMatchingAnswer(
     int id, [FromBody] SubmitMatchingAnswerRequest request)
         {
-            var foundExercise = _context.Exercises.FirstOrDefault(exercise => exercise.Id == id);
+            var foundExercise = _exerciseService.GetExerciseWithPairs(id, null);
             if (foundExercise == null)
             {
                 return NotFound();
@@ -157,38 +203,7 @@ _context.SaveChanges();
             return new { score };
         }
 
-        [Authorize(Roles = nameof(UserRole.Student))]
-        [HttpPost("{id:int}/scenario-answers")]
-        public ActionResult<object> SubmitScenarioAnswer(
-    int id, [FromBody] SubmitScenarioAnswerRequest request)
-        {
-            var foundExercise = _context.Exercises.FirstOrDefault(exercise => exercise.Id == id);
-            if (foundExercise == null)
-            {
-                return NotFound();
-            }
-            if (foundExercise.Type != ExerciseType.Scenario)
-            {
-                return BadRequest("Не тот тип упражнения");
-            }
-            if (request.OptionId == null)
-            {
-                return BadRequest("Укажи номер реплики");
-            }
-            var optionId = request.OptionId.Value;
 
-            bool optionExists = foundExercise.GetScenarioOptions()
-    .Any(option => option.Key == optionId);
-
-            if (!optionExists)
-            {
-                return BadRequest("Реплики с таким номером нет.");
-            }
-
-            var isCorrect = foundExercise.CheckScenarioAnswer(optionId);
-            int score = isCorrect ? 1 : 0;
-            return new { isCorrect, score };
-        }
 
         private Exercise? FindOwnExercise(int id)
         {
@@ -197,8 +212,7 @@ _context.SaveChanges();
                 return null;
             }
 
-            return _context.Exercises.FirstOrDefault(exercise =>
-                exercise.Id == id && exercise.AuthorId == authorId);
+            return _exerciseService.FindOwnExercise(id, authorId);
         }
 
         [Authorize(Roles = nameof(UserRole.Teacher))]
@@ -211,8 +225,7 @@ _context.SaveChanges();
                 return NotFound();
             }
 
-            exercise.IsPublished = true;
-            _context.SaveChanges();
+            _exerciseService.PublishExercise(exercise);
 
             return NoContent();
         }
@@ -220,34 +233,13 @@ _context.SaveChanges();
         [HttpGet("/api/reports/published-exercises")]
         public IActionResult GetPublishedExercises()
         {
-            var query =
-                from exercise in _context.Exercises
-                where exercise.IsPublished
-                join author in _context.Users on exercise.AuthorId equals (int?)author.Id
-                join competency in _context.Competencies on exercise.CompetencyId equals competency.Id
-                select new
-                {
-                    exercise.Id,
-                    exercise.Text,
-                    AuthorLogin = author.Login,
-                    CompetencyName = competency.Name
-                };
-
-            return Ok(query.ToList());
+            return Ok(_reportService.GetPublishedExercises());
         }
 
         [HttpGet("/api/reports/competency-counts")]
         public IActionResult GetCompetencyCounts()
         {
-            var query = _context.Competencies.Select(competency => new
-            {
-                competency.Id,
-                competency.Name,
-                PublishedCount = _context.Exercises.Count(exercise =>
-                    exercise.CompetencyId == competency.Id && exercise.IsPublished)
-            });
-
-            return Ok(query.ToList());
+            return Ok(_reportService.GetCompetencyCounts());
         }
         [HttpGet("/api/reports/teachers/{teacherId:int}/exercises")]
 
@@ -257,20 +249,7 @@ _context.SaveChanges();
                 && int.TryParse(User.FindFirst("sub")?.Value, out var viewerId)
                 && viewerId == teacherId;
 
-            var query =
-                from exercise in _context.Exercises
-                where exercise.AuthorId == teacherId
-                    && (exercise.IsPublished || canSeeDrafts)
-                join competency in _context.Competencies on exercise.CompetencyId equals competency.Id
-                select new
-                {
-                    exercise.Id,
-                    exercise.Text,
-                    exercise.IsPublished,
-                    CompetencyName = competency.Name
-                };
-
-            return Ok(query.ToList());
+            return Ok(_reportService.GetTeacherExercises(teacherId, canSeeDrafts));
         }
 
     }

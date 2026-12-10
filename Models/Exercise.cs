@@ -1,4 +1,4 @@
-﻿using System.Text.Json;
+﻿
 
 namespace EnglishSandbox.Models
 {
@@ -12,30 +12,9 @@ namespace EnglishSandbox.Models
         public int? AuthorId { get; set; }
         public bool IsPublished { get; set; }
 
-        private Dictionary<string, string> correctPair { get; set; } = new(StringComparer.OrdinalIgnoreCase);
-        private Dictionary<int, string> scenarioOptions { get; set; } = new();
-        internal int? CorrectScenarioOptionId { get; private set; }
-        internal string MatchingPairsJson
-        {
-            get => JsonSerializer.Serialize(correctPair);
-            private set
-            {
-                var pairs = JsonSerializer.Deserialize<Dictionary<string, string>>(value)
-                    ?? new Dictionary<string, string>();
+        public List<Pair> Pairs { get; set; } = new List<Pair>();
 
-                correctPair = new Dictionary<string, string>(pairs, StringComparer.OrdinalIgnoreCase);
-            }
-        }
-        internal string ScenarioOptionsJson
-        {
-            get => JsonSerializer.Serialize(scenarioOptions);
-            private set
-            {
-                var options = JsonSerializer.Deserialize<Dictionary<int, string>>(value)
-                    ?? new Dictionary<int, string>();
-                scenarioOptions = options;
-            }
-        }
+
 
         public Exercise(int id, string text, int competencyId, ExerciseType type)
         {
@@ -77,10 +56,18 @@ namespace EnglishSandbox.Models
             term = term.Trim();
             definition = definition.Trim();
 
-            if (!correctPair.TryAdd(term, definition))
+            if (CheckMatchingPair(term, definition))
             {
-                throw new ArgumentException("Этот термин уже есть в упражнении.");
+                throw new ArgumentException("Такая пара уже есть в упражнении.");
             }
+            Pair newPair = new Pair
+            {
+                Term = term,
+                Definition = definition
+            };
+
+            Pairs.Add(newPair);
+
         }
 
         public bool CheckMatchingPair(string term, string definition)
@@ -91,12 +78,12 @@ namespace EnglishSandbox.Models
                 return false;
             }
             term = term.Trim();
-            if (!correctPair.TryGetValue(term, out var expectedDefinition)){
-                return false;
-            }
             definition = definition.Trim();
+
+            return (Pairs.Any(pair =>
+    string.Equals(pair.Term, term, StringComparison.OrdinalIgnoreCase) &&
+    string.Equals(pair.Definition, definition, StringComparison.OrdinalIgnoreCase)));
             
-            return string.Equals(expectedDefinition, definition, StringComparison.OrdinalIgnoreCase);
         }
 
         public int ScoreMatchingExercise(Dictionary<string, string> submittedPairs)
@@ -112,71 +99,29 @@ namespace EnglishSandbox.Models
             return matchedTerms.Count;
         }
 
-        public void AddScenarioOption(int optionId, string reply)
-        {
-            if (Type != ExerciseType.Scenario)
-            {
-                throw new InvalidOperationException("Этот метод предназначен для сценария.");
-            }
-            if (string.IsNullOrWhiteSpace(reply))
-            {
-                throw new ArgumentException("Ответ не должен быть пустым.");
-            }
-            reply = reply.Trim();
-            if (!scenarioOptions.TryAdd(optionId, reply))
-            {
-                throw new ArgumentException("Такой номер уже существует."); 
-            }
-        }
 
-        public void SetCorrectScenarioOption(int optionId)
-        {
-            if (Type != ExerciseType.Scenario)
-            {
-                throw new InvalidOperationException("Этот метод предназначен для сценария.");
-            }
-            if (!scenarioOptions.ContainsKey(optionId)){
-                throw new ArgumentException("Реплики с таким номером нет.");
-            }
-            CorrectScenarioOptionId = optionId;
-        }
 
-        public bool CheckScenarioAnswer(int selectedOptionId)
-        {
-            if (Type != ExerciseType.Scenario)
-            {
-                return false;
-            }
-            if (selectedOptionId == CorrectScenarioOptionId)
-            {
-                return true;
-            }
-            return false;
-        } 
+
 
         public string[] GetMatchingTerms()
         {
-            return correctPair.Keys.ToArray();
+            return Pairs.Select(pair => pair.Term).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         }
 
         public string[] GetMatchingDefinitions()
         {
-            var definitions = correctPair.Values.ToArray();
+            var definitions =  Pairs.Select(pair => pair.Definition).Distinct(StringComparer.OrdinalIgnoreCase).ToArray(); 
             Random.Shared.Shuffle(definitions);
             return definitions;
         }
 
-        public KeyValuePair<int, string>[] GetScenarioOptions()
-        {
-            return scenarioOptions.ToArray();
-        }
+
     }
 
     public enum ExerciseType
     {
         GapFill,
         Matching,
-        Scenario,
     }
 }
 

@@ -1,6 +1,6 @@
 ﻿using EnglishSandbox.Models;
 using Microsoft.AspNetCore.Mvc;
-using EnglishSandbox.Data;
+using EnglishSandbox.Services;
 using Microsoft.AspNetCore.Authorization;
 
 namespace EnglishSandbox.Controllers
@@ -9,16 +9,16 @@ namespace EnglishSandbox.Controllers
     [Route("api/users")]
     public class UsersController : ControllerBase
     {
-        private readonly EnglishSandboxContext _context;
+        private readonly UserService _userService;
 
-        public UsersController(EnglishSandboxContext context)
+        public UsersController(UserService userService)
         {
-            _context = context;
+            _userService = userService;
         }
         [HttpGet("{id:int}")]
         public ActionResult<User> GetById(int id)
         {
-           var foundUser = _context.Users.FirstOrDefault(user => user.Id == id);
+           var foundUser = _userService.GetById(id);
             if (foundUser == null)
             {
                 return NotFound();
@@ -30,7 +30,7 @@ namespace EnglishSandbox.Controllers
         [HttpPost("{id:int}/promote-to-teacher")]
         public IActionResult PromoteToTeacher(int id)
         {
-            var user = _context.Users.FirstOrDefault(item => item.Id == id);
+            var user = _userService.GetById(id);
 
             if (user == null)
             {
@@ -42,9 +42,7 @@ namespace EnglishSandbox.Controllers
                 return Conflict("Назначить преподавателем можно только ученика.");
             }
 
-            user.PromoteToTeacher();
-            _context.SaveChanges();
-
+            _userService.PromoteToTeacher(user);
             return NoContent();
         }
     }
