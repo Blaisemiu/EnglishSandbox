@@ -41,8 +41,10 @@ namespace EnglishSandbox.Services
         }
         public Exercise CreateGapFill(CreateGapFillRequest request, int authorId)
         {
-            var createdExercise = new Exercise(0, request.Text, request.CompetencyId, ExerciseType.GapFill);
-            createdExercise.AuthorId = authorId;
+            var createdExercise = new Exercise(0, request.Text, request.CompetencyId, ExerciseType.GapFill)
+            {
+                AuthorId = authorId
+            };
             createdExercise.SetCorrectAnswer(request.CorrectAnswer);
 
             _context.Exercises.Add(createdExercise);
@@ -76,10 +78,24 @@ namespace EnglishSandbox.Services
             _context.SaveChanges();
         }
 
-        public Exercise? FindOwnExercise(int id, int authorId)
+        public void UpdateMatching(Exercise exercise, CreateMatchingRequest request)
         {
-            return _context.Exercises.FirstOrDefault(exercise =>
+            exercise.ReplaceMatchingPairs(request.Pairs.Select(pair => (pair.Term, pair.Definition)));
+            exercise.Text = request.Text;
+            exercise.CompetencyId = request.CompetencyId;
+            _context.SaveChanges();
+        }
+
+        public Exercise? FindOwnExercise(int id, int authorId, bool includePairs = false)
+        {
+            var query = _context.Exercises.Where(exercise =>
                 exercise.Id == id && exercise.AuthorId == authorId);
+            if (includePairs)
+            {
+                query = query.Include(exercise => exercise.Pairs);
+            }
+
+            return query.FirstOrDefault();
         }
 
         public void DeleteExercise(Exercise exercise)

@@ -26,6 +26,7 @@ namespace EnglishSandbox.Controllers
             return foundUser;
 
         }
+
         [Authorize(Roles = nameof(UserRole.Admin))]
         [HttpPost("{id:int}/promote-to-teacher")]
         public IActionResult PromoteToTeacher(int id)

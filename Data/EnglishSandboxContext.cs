@@ -17,16 +17,18 @@ namespace EnglishSandbox.Data
             exercise.HasOne<Competency>()
                 .WithMany()
                 .HasForeignKey(item => item.CompetencyId);
+
             modelBuilder.Entity<User>()
                 .HasIndex(user => user.Login)
                 .IsUnique();
-            exercise.HasOne<User>()
-    .WithMany()
-    .HasForeignKey(item => item.AuthorId);
-            exercise.HasMany(item => item.Pairs)
-    .WithOne()
-    .HasForeignKey(pair => pair.ExerciseId);
 
+            exercise.HasOne<User>()
+                .WithMany()
+                .HasForeignKey(item => item.AuthorId);
+
+            exercise.HasMany(item => item.Pairs)
+                .WithOne()
+                .HasForeignKey(pair => pair.ExerciseId);
         }
     }
 }

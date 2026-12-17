@@ -15,7 +15,10 @@
             Name = newName.Trim();
         }
 
-        public Competency(string name) { Rename(name); }
+        public Competency(string name)
+        {
+            Rename(name);
+        }
 
     }
 }

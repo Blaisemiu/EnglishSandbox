@@ -48,6 +48,22 @@ namespace EnglishSandbox.Models
 
         public void AddMatchingPair(string term, string definition)
         {
+            AddMatchingPair(Pairs, term, definition);
+        }
+
+        public void ReplaceMatchingPairs(IEnumerable<(string Term, string Definition)> pairs)
+        {
+            var replacement = new List<Pair>();
+            foreach (var (term, definition) in pairs)
+            {
+                AddMatchingPair(replacement, term, definition);
+            }
+
+            Pairs = replacement;
+        }
+
+        private static void AddMatchingPair(List<Pair> pairs, string term, string definition)
+        {
             if (string.IsNullOrWhiteSpace(term) || string.IsNullOrWhiteSpace(definition))
             {
                 throw new ArgumentException("Термин и определение не должны быть пустыми");
@@ -56,7 +72,7 @@ namespace EnglishSandbox.Models
             term = term.Trim();
             definition = definition.Trim();
 
-            if (CheckMatchingPair(term, definition))
+            if (pairs.Any(pair => MatchesPair(pair, term, definition)))
             {
                 throw new ArgumentException("Такая пара уже есть в упражнении.");
             }
@@ -66,7 +82,7 @@ namespace EnglishSandbox.Models
                 Definition = definition
             };
 
-            Pairs.Add(newPair);
+            pairs.Add(newPair);
 
         }
 
@@ -80,9 +96,13 @@ namespace EnglishSandbox.Models
             term = term.Trim();
             definition = definition.Trim();
 
-            return (Pairs.Any(pair =>
-    string.Equals(pair.Term, term, StringComparison.OrdinalIgnoreCase) &&
-    string.Equals(pair.Definition, definition, StringComparison.OrdinalIgnoreCase)));
+            return Pairs.Any(pair => MatchesPair(pair, term, definition));
+        }
+
+        private static bool MatchesPair(Pair pair, string term, string definition)
+        {
+            return string.Equals(pair.Term, term, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(pair.Definition, definition, StringComparison.OrdinalIgnoreCase);
             
         }
 
@@ -116,12 +136,6 @@ namespace EnglishSandbox.Models
         }
 
 
-    }
-
-    public enum ExerciseType
-    {
-        GapFill,
-        Matching,
     }
 }
 

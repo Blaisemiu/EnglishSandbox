@@ -14,7 +14,8 @@ namespace EnglishSandbox.Services
 
         public List<Competency> GetAll()
         {
-            return _context.Competencies.OrderBy(competency => competency.Id).ToList();
+            return _context.Competencies.OrderBy(competency => competency.Id)
+                .ToList();
         }
 
         public void EnsureDefaultCompetency()
